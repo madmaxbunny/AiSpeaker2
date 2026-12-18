@@ -1,0 +1,10 @@
+[Unit]
+Description=Monthly Spotify Soloist binary refresh timer
+
+[Timer]
+OnCalendar=monthly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

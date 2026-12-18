@@ -1,0 +1,18 @@
+[Unit]
+Description=Raspberry Pi 5 + XVF3800 Gemini AI Speaker
+After=pipewire.service pipewire-pulse.service wireplumber.service network-online.target
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/khlim/AI/ai-speaker
+EnvironmentFile=/home/khlim/AI/ai-speaker/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/khlim/AI/ai-speaker/.venv/bin/python -m ai_speaker.main --config /home/khlim/AI/ai-speaker/config.yaml
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

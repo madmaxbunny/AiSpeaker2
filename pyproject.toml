@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-speaker"
+version = "0.2.0"
+description = "Raspberry Pi 5 + reSpeaker XVF3800 AI Speaker with Gemini Live API, Korean local Wake Word, KakaoTalk MCP, Rakazo, and Philips Hue"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "google-genai>=1.10.0",
+    "mcp>=1.6.0",
+    "httpx>=0.27.0",
+    "websockets>=14.0",
+    "numpy>=1.26.0",
+    "sounddevice>=0.5.0",
+    "pyusb>=1.2.1",
+    "pyyaml>=6.0.1",
+    "python-dotenv>=1.0.1",
+    "sherpa-onnx>=1.10.0",
+    "onnxruntime>=1.19.0",
+    "soxr>=0.5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[project.scripts]
+ai-speaker = "ai_speaker.main:cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

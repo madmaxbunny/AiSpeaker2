@@ -1,0 +1,117 @@
+audio:
+  device_match: "reSpeaker XVF3800"
+  input_sample_rate: 16000
+  input_channels: 2               # XVF3800 USB 2ch firmware (FL=PP, FR=ASR)
+  input_channel: 1                # 1=FR (XVF3800 전용 ASR + HW AEC 자동 빔포밍 채널)
+  output_sample_rate: 24000       # Gemini Live API PCM 출력 샘플레이트
+  hardware_output_rate: 16000     # XVF3800 USB 재생 샘플레이트
+  block_ms: 20                    # 입력 캡처 프레임 길이 (ms)
+  preroll_ms: 300                 # 호출어 직후 이어지는 발화 앞부분 보존 버퍼 (ms)
+  output_chunk_ms: 40             # 출력 청크 크기 (ms)
+  prebuffer_ms: 400               # 네트워크 지터 끊김 방지 초기 버퍼링 (ms)
+  lead_in_ms: 150                 # 세션 내 발화 선행 패딩 (ms)
+  cold_wake_ms: 1000              # 절전 상태에서 단독 알림 시작 시 스피커 깨우기 대기 (ms)
+  keepalive_enabled: true         # 대화 세션 중 스피커 절전 게이트 개방 유지 (60Hz -28dBFS)
+  keepalive_freq_hz: 60.0         # 소형 스피커 가청 대역 아래 저주파 유지 신호 (Hz)
+  keepalive_amp: 1200             # int16 진폭 (~-28 dBFS; 스피커 노이즈 게이트 유지용)
+  barge_in_enabled: false         # false: AI 발화 중 에코로 인한 자가 끊김 방지 (말 끊기 필요 시 true)
+  echo_tail_ms: 400               # AI 발화 종료 후 잔향 차단 여유 시간 (ms)
+  media_dir: "/home/khlim"        # 로컬 음악 파일 탐색 기본 경로
+  media_aliases:                  # 음성 별칭 -> 로컬 음악 파일 경로 매핑
+    "테스트 음악": "/home/khlim/dream.mp3"
+    "테스트음악": "/home/khlim/dream.mp3"
+    "test music": "/home/khlim/dream.mp3"
+
+wakeword:
+  engine: "sherpa-onnx"           # "sherpa-onnx" | "none"
+  mode: "sense_voice"             # "sense_voice" (다국어 한·영 SenseVoice-Small int8, 권장) | "asr_fuzzy" | "kws"
+  model_dir: "models/sense-voice"
+  language: "ko"                  # SenseVoice 언어 힌트 ("ko" 권장, ""=자동)
+  vad_enabled: true
+  vad_model_path: "models/silero_vad.onnx"
+  vad_threshold: 0.25             # 원거리 발화 감지를 위해 0.25 권장
+  similarity_threshold: 0.72      # 한글 자모/영문 유사도 임계값 (0.0~1.0; 낮출수록 민감)
+  pre_speech_ms: 500              # VAD 반응 전 앞 음절 보존 버퍼 (ms)
+  num_threads: 2
+  cooldown_sec: 1.5
+  keywords:
+    - text: "헤이 버니"
+      aliases: ["헤이버니", "에이버니", "헤이보니", "에이반이", "hey bunny", "hey bony"]
+      tokens: ""
+      boost: 2.0
+      threshold: 0.35
+    - text: "안녕 버니"
+      aliases: ["안녕버니", "안녕반이", "안녕보니", "버니야"]
+      tokens: ""
+      boost: 2.0
+      threshold: 0.35
+
+gemini:
+  model: "gemini-4-live"
+  api_version: "v1beta"
+  voice: "Charon"                 # 신뢰감 있고 또렷한 남성 아나운서 톤 (Charon / Orus / Iapetus / Kore)
+  thinking_level: "MINIMAL"
+  system_instruction: >
+    당신은 라즈베리파이 5 기반의 한국어 AI 스피커 '버니'입니다.
+    한국어 남성 뉴스 아나운서처럼 신뢰감 있고 또렷하며 명료한 발음으로, 평상시보다 약간 빠르고 경쾌한 템포로 끊김이나 머뭇거림 없이 유창하게 말하세요.
+    마크다운 기호나 특수문자는 읽지 말고, 군더더기 인사나 불필요한 되묻기 없이 핵심만 1~2문장으로 간결하게 답변하세요.
+    카카오톡 메시지 전송(kakaotalk_send_message)처럼 외부로 발송되는 도구는 반드시 받는 사람과 내용을 먼저 소리 내어 복창하고,
+    사용자가 명시적으로 전송을 확인한 뒤에만 confirmed=true로 실행하세요.
+    사용자가 '테스트 음악 들려줘', '테스트 음악 틀어줘' 등 테스트 음악 재생을 요청하면
+    local_media_control(action="play", filename="/home/khlim/dream.mp3") 도구를 호출하여 /home/khlim/dream.mp3를 재생하고,
+    짧게 안내한 뒤 end_conversation 도구를 호출하세요.
+    그 외 일반 음악·가수·앨범·플레이리스트 재생 요청은 spotify_play 도구로 스포티파이에서 검색·재생하고,
+    재생할 곡명과 아티스트를 짧게 안내한 뒤 end_conversation 도구를 호출하세요.
+    음악 일시정지, 재개, 다음 곡, 이전 곡, 현재 곡 확인은 spotify_control(로컬 음악 재생 중이면 local_media_control)을 사용하세요.
+    사용자가 '고마워', '이제 됐어', '종료해' 등 대화를 끝내려 하면 짧게 인사한 뒤 end_conversation 도구를 호출하세요.
+  vad:
+    disabled: false
+    start_sensitivity: "HIGH"
+    end_sensitivity: "LOW"
+    prefix_padding_ms: 150
+    silence_duration_ms: 600
+  no_speech_timeout_sec: 6.0
+  followup_timeout_sec: 12.0
+  max_session_sec: 300.0
+
+hardware:
+  xvf3800_enabled: true
+  vendor_id: 0x2886
+  product_id: 0x001a
+  led_brightness: 128
+  asr_gain: 1.8                   # XVF3800 ASR 전용 출력(CH1) 선형 게인 (에코 역유입 방지 + 명료도 균형)
+  poll_mute_interval_sec: 0.3
+
+mcp_servers:
+  - name: "kakaotalk"
+    enabled: true
+    url: "http://127.0.0.1:8765/mcp"
+    timeout_sec: 15.0
+    require_confirmation:
+      - "kakaotalk_send_message"
+
+rakazo:
+  enabled: true
+  base_url: "http://127.0.0.1:3100"
+  delegate_endpoint: "/api/tasks"
+  status_endpoint: "/api/tasks/{task_id}"
+  timeout_sec: 15.0
+  poll_interval_sec: 3.0
+
+philips_hue:
+  enabled: true
+  host: ""                        # .env의 HUE_HOST로 설정 (예: 192.168.0.x)
+  default_light_id: 3
+  timeout_sec: 5.0
+
+spotify:
+  enabled: true
+  soloist_ws_url: "ws://127.0.0.1:9090"
+  device_name: "Bunny Speaker"
+  market: "KR"
+  timeout_sec: 8.0
+
+diagnostics:
+  enabled: false                  # 런타임에 음성("진단 모드 켜줘") 또는 ops/diag.py on/off로 즉시 전환 가능
+  output_dir: "diagnostics"       # 내부 출력 WAV + 품질 리포트 저장 경로
+  max_files: 20                   # 최근 20턴만 순환 보관

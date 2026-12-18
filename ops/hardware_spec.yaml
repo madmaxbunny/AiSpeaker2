@@ -1,0 +1,37 @@
+# Raspberry Pi 5 + reSpeaker XVF3800 AI Speaker Hardware Specification
+project:
+  name: ai-speaker
+  version: 0.2.0
+
+target_host:
+  ssh_alias: rpi5
+  ip: 192.168.0.x
+  tailscale_ip: 100.123.212.x
+  user: khlim
+  hostname: Maxbunny
+  deploy_path: /home/khlim/AI/ai-speaker
+  systemd_user_service: ai-speaker.service
+
+hardware:
+  board: Raspberry Pi 5 (BCM2712 aarch64)
+  cpu: 4-core ARM Cortex-A76 @ 2.4GHz
+  ram: 8GB LPDDR4X
+
+audio_devices:
+  respeaker:
+    usb_vid_pid: "2886:001a"
+    name: "Seeed Studio reSpeaker XVF3800 4-Mic Array"
+    capture_format: "16000Hz S16_LE 2ch (FL, FR)"
+    playback_format: "16000Hz S16_LE 2ch (FL, FR)"
+    speaker_connected: "Direct to XVF3800 output (HW AEC enabled)"
+
+services:
+  kakaotalk_mcp_port: 8765
+  rakazo_default_port: 3100
+
+monitoring_thresholds:
+  cpu_warn_percent: 80.0
+  ram_warn_percent: 85.0
+  disk_warn_percent: 90.0
+  temp_warn_celsius: 70.0
+  temp_critical_celsius: 80.0

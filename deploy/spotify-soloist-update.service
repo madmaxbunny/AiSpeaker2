@@ -1,0 +1,7 @@
+[Unit]
+Description=Update Spotify Soloist ARM64 binary (90-day binary refresh)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/khlim/AI/ai-speaker/ops/update_soloist.sh

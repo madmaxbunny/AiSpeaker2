@@ -1,0 +1,15 @@
+[Unit]
+Description=Spotify Soloist Headless Spotify Connect Player (PipeWire)
+After=pipewire.service pipewire-pulse.service wireplumber.service network-online.target
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=/home/khlim/.local/bin/soloist --device-name "Bunny Speaker" --data-dir /home/khlim/.local/share/soloist --cache-dir /home/khlim/.cache/soloist --cache-size 512 --initial-volume 80 --ws 127.0.0.1:9090
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
