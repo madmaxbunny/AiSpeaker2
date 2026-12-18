@@ -3,9 +3,9 @@
 Raspberry Pi 5 + Seeed Studio **reSpeaker XVF3800 4-Mic Array**(스피커 직결, HW AEC) 기반의 한국어 AI 스피커입니다.
 
 ## 문서 (Documentation)
-- **기본 설계 & 연동 구조**: [docs/01-architecture.md](docs/01-architecture.md) *(상세 기술 명세: [DESIGN.md](DESIGN.md))*
+- **기본 설계 & 연동 구조**: [Raspberry Pi 5와 Gemini Live API 기반 AI 스피커 기본 설계 및 연동 구조](https://madmaxbunny.github.io/posts/208-raspberry-pi5-gemini-live-ai-speaker-architecture/) *(상세 기술 명세: [DESIGN.md](DESIGN.md))*
 - **애드온 기능 문서**:
-  - [애드온 #1: Spotify (Soloist + Web API) 음악 재생 연동](docs/addons/spotify-soloist.md)
+  - [애드온 #1: Spotify Soloist와 공식 Web API 음악 재생 연동](https://madmaxbunny.github.io/posts/209-ai-speaker-addon-spotify-soloist-integration/)
 
 ## 주요 기능
 - **Gemini Live API (`gemini-4-live`)**: 16kHz PCM 입력 / 24kHz PCM 출력 양방향 실시간 음성 대화, 서버 자동 VAD, 네이티브 Barge-in(말 끊기 시 출력 큐 즉시 Flush)
