@@ -277,3 +277,90 @@ def test_soloist_v2_nested_playback_state_parsing():
     assert client.state.artist_names == ["Younha"]
     assert client.state.album_name == "Audition (Time2Rock)"
     assert client.state.context_uri == "spotify:playlist:xyz"
+
+
+@pytest.mark.asyncio
+async def test_spotify_search_skips_unplayable_and_merges_korean_compound_title():
+    queries_seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://accounts.spotify.com/api/token":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        q = request.url.params["q"]
+        queries_seen.append(q)
+        if q == "이무진 청춘 만화":
+            return httpx.Response(
+                200,
+                json={
+                    "tracks": {
+                        "items": [
+                            {
+                                "uri": "spotify:track:bad1",
+                                "name": "Mommy jump",
+                                "artists": [{"name": "Mommy Son"}],
+                                "is_playable": False,
+                            }
+                        ]
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "tracks": {
+                    "items": [
+                        {
+                            "uri": "spotify:track:2ZTU8atPwouhoQSvxv9aQj",
+                            "name": "Coming Of Age Story",
+                            "artists": [{"name": "LEE MU JIN"}],
+                            "album": {"name": "Youth"},
+                            "is_playable": True,
+                        }
+                    ]
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        cfg = SpotifyConfig(client_id="cid", client_secret="csec", market="KR")
+        api = SpotifyWebApiClient(cfg, client=http_client)
+        res = await api.search("이무진 청춘 만화", kind="track", limit=5)
+
+    assert queries_seen == ["이무진 청춘 만화", "이무진 청춘만화"]
+    assert len(res) == 1
+    assert res[0]["uri"] == "spotify:track:2ZTU8atPwouhoQSvxv9aQj"
+    assert res[0]["name"] == "Coming Of Age Story"
+
+
+@pytest.mark.asyncio
+async def test_spotify_structured_artist_and_title_search():
+    queries_seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://accounts.spotify.com/api/token":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        queries_seen.append(request.url.params["q"])
+        return httpx.Response(
+            200,
+            json={
+                "tracks": {
+                    "items": [
+                        {
+                            "uri": "spotify:track:2ZTU8atPwouhoQSvxv9aQj",
+                            "name": "Coming Of Age Story",
+                            "artists": [{"name": "LEE MU JIN"}],
+                            "album": {"name": "Youth"},
+                            "is_playable": True,
+                        }
+                    ]
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        cfg = SpotifyConfig(client_id="cid", client_secret="csec", market="KR")
+        api = SpotifyWebApiClient(cfg, client=http_client)
+        res = await api.search("청춘 만화", kind="track", artist="이무진")
+
+    assert queries_seen == ["artist:이무진 track:청춘만화"]
+    assert res[0]["uri"] == "spotify:track:2ZTU8atPwouhoQSvxv9aQj"

@@ -61,6 +61,12 @@ if [ ! -f ".env" ]; then
     echo "[WARN] Created .env from .env.example — fill in GEMINI_API_KEY before starting the service!"
 fi
 
+# Install PipeWire WebRTC echo-cancel config if present (supports Bluetooth speaker output)
+if [ -f deploy/60-echo-cancel.conf ]; then
+    mkdir -p "${HOME}/.config/pipewire/pipewire.conf.d"
+    cp deploy/60-echo-cancel.conf "${HOME}/.config/pipewire/pipewire.conf.d/60-echo-cancel.conf"
+fi
+
 # Install systemd --user unit(s)
 mkdir -p "${HOME}/.config/systemd/user"
 cp deploy/ai-speaker.service "${HOME}/.config/systemd/user/ai-speaker.service"

@@ -47,7 +47,7 @@ class VoiceActivityGate:
             cfg.sample_rate = self.sample_rate
             cfg.num_threads = 1
             cfg.provider = "cpu"
-            self._vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=5)
+            self._vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
             logger.info("Silero VAD initialized (%s, threshold=%.2f)", self.model_path, self.threshold)
         except Exception as exc:
             logger.warning("Failed to initialize Silero VAD (%s); using RMS energy gate.", exc)

@@ -151,15 +151,27 @@ class SpotifyWebApiClient:
         resp.raise_for_status()
         return resp.json()
 
+    @staticmethod
+    def _compact_korean_title(text: str) -> str:
+        """Merge spaces only when all words are pure Hangul (e.g. '청춘 만화' -> '청춘만화')."""
+        parts = text.strip().split()
+        if len(parts) >= 2 and all(
+            all("\uac00" <= ch <= "\ud7a3" for ch in part) for part in parts
+        ):
+            return "".join(parts)
+        return text.strip()
+
     async def search(
         self,
         query: str,
         kind: str = "track",
         limit: int = 5,
+        artist: str = "",
     ) -> list[dict[str, Any]]:
         """Search Spotify catalog via official GET /v1/search (max 10 items per Dev Mode policy)."""
         clean_q = query.strip()
-        if not clean_q:
+        clean_artist = artist.strip()
+        if not clean_q and not clean_artist:
             return []
         valid_kinds = {"track", "artist", "album", "playlist"}
         target_kind = kind.strip().lower()
@@ -168,8 +180,28 @@ class SpotifyWebApiClient:
 
         # Spotify 2026 Development Mode caps search limit at 10
         clamped_limit = max(1, min(10, int(limit)))
+
+        # Structured artist + title search avoids Korean spacing mismatches and unrelated hits
+        if clean_artist and clean_q and target_kind in ("track", "album"):
+            compact_q = self._compact_korean_title(clean_q)
+            candidates: list[str] = []
+            for expr in (
+                f"artist:{clean_artist} {target_kind}:{compact_q}",
+                f"artist:{clean_artist} {target_kind}:{clean_q}",
+                f"{clean_artist} {compact_q}",
+                f"{clean_artist} {clean_q}",
+            ):
+                if expr not in candidates:
+                    candidates.append(expr)
+            for expr in candidates:
+                found = await self._search_once(expr, target_kind, clamped_limit)
+                if found:
+                    return found
+            return []
+
+        effective_q = clean_q or clean_artist
         params: dict[str, Any] = {
-            "q": clean_q,
+            "q": effective_q,
             "type": target_kind,
             "limit": clamped_limit,
         }
@@ -181,8 +213,12 @@ class SpotifyWebApiClient:
         raw_items = (data.get(bucket_key) or {}).get("items") or []
 
         results: list[dict[str, Any]] = []
+        skipped_unplayable = 0
         for item in raw_items:
             if not isinstance(item, dict) or not item.get("uri"):
+                continue
+            if target_kind == "track" and item.get("is_playable") is False:
+                skipped_unplayable += 1
                 continue
             artists = [
                 a.get("name", "")
@@ -201,7 +237,62 @@ class SpotifyWebApiClient:
             if target_kind == "playlist" and isinstance(item.get("owner"), dict):
                 entry["owner"] = item["owner"].get("display_name", "")
             results.append(entry)
+
+        # Korean ASR often inserts spaces inside compound titles (e.g. "이무진 청춘 만화" -> "이무진 청춘만화"),
+        # causing Spotify to return unrelated/unplayable top hits. Retry once with merged tail tokens.
+        parts = effective_q.split()
+        if (
+            target_kind == "track"
+            and len(parts) >= 3
+            and (not results or skipped_unplayable > 0)
+            and all("\uac00" <= ch <= "\ud7a3" for ch in parts[-2] + parts[-1])
+        ):
+            merged_q = " ".join([*parts[:-2], parts[-2] + parts[-1]])
+            if merged_q != effective_q:
+                merged_items = await self._search_once(merged_q, target_kind, clamped_limit)
+                if merged_items:
+                    return merged_items
         return results
+
+    async def _search_once(
+        self,
+        query: str,
+        target_kind: str,
+        clamped_limit: int,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {
+            "q": query,
+            "type": target_kind,
+            "limit": clamped_limit,
+        }
+        if self.config.market:
+            params["market"] = self.config.market
+        data = await self._api_get("/search", params=params)
+        raw_items = (data.get(f"{target_kind}s") or {}).get("items") or []
+        out: list[dict[str, Any]] = []
+        for item in raw_items:
+            if not isinstance(item, dict) or not item.get("uri"):
+                continue
+            if target_kind == "track" and item.get("is_playable") is False:
+                continue
+            artists = [
+                a.get("name", "")
+                for a in (item.get("artists") or [])
+                if isinstance(a, dict) and a.get("name")
+            ]
+            entry: dict[str, Any] = {
+                "type": target_kind,
+                "uri": item["uri"],
+                "name": item.get("name", ""),
+            }
+            if artists:
+                entry["artists"] = artists
+            if target_kind == "track" and isinstance(item.get("album"), dict):
+                entry["album"] = item["album"].get("name", "")
+            if target_kind == "playlist" and isinstance(item.get("owner"), dict):
+                entry["owner"] = item["owner"].get("display_name", "")
+            out.append(entry)
+        return out
 
 
 class SoloistClient:
@@ -628,9 +719,11 @@ class SpotifyController:
         query: str,
         kind: str = "track",
         shuffle: bool | None = None,
+        artist: str = "",
     ) -> dict[str, Any]:
         q = query.strip()
-        if not q:
+        art = artist.strip()
+        if not q and not art:
             return {"ok": False, "error": "재생할 곡이나 아티스트, 플레이리스트 이름을 알려주세요."}
 
         # Direct Spotify URI (e.g. spotify:track:...) works even without Web API search
@@ -652,13 +745,14 @@ class SpotifyController:
             }
 
         try:
-            items = await self.web_api.search(q, kind=kind, limit=5)
+            items = await self.web_api.search(q, kind=kind, limit=5, artist=art)
         except Exception as exc:
             logger.warning("Spotify Web API search failed: %s", exc)
             return {"ok": False, "error": f"스포티파이 검색 중 오류가 발생했습니다: {exc}"}
 
         if not items:
-            return {"ok": False, "error": f"'{q}'에 해당하는 스포티파이 검색 결과를 찾지 못했습니다."}
+            label = f"{art} {q}".strip()
+            return {"ok": False, "error": f"'{label}'에 해당하는 스포티파이 검색 결과를 찾지 못했습니다."}
 
         top = items[0]
         if self._on_start_playback is not None:
@@ -689,10 +783,11 @@ def register_spotify_tools(
 
     async def _spotify_play(args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query", "")).strip()
+        artist = str(args.get("artist", "")).strip()
         kind = str(args.get("kind", "track")).strip().lower() or "track"
         shuffle = args.get("shuffle")
         shuffle_val = bool(shuffle) if shuffle is not None else None
-        return await ctrl.search_and_play(query=query, kind=kind, shuffle=shuffle_val)
+        return await ctrl.search_and_play(query=query, kind=kind, shuffle=shuffle_val, artist=artist)
 
     async def _spotify_control(args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action", "status")).strip().lower()
@@ -743,14 +838,20 @@ def register_spotify_tools(
         name="spotify_play",
         description=(
             "스포티파이(Spotify)에서 곡, 아티스트, 앨범, 플레이리스트를 검색해 라즈베리파이 스피커로 즉시 재생합니다. "
-            "일반 음악 요청(예: '아이유 밤편지 틀어줘', '잔잔한 재즈 플레이리스트 틀어줘')에 사용하세요."
+            "가수와 곡 제목이 함께 언급되면 반드시 artist(가수명)와 query(곡 제목)를 분리해 전달하세요 "
+            "(예: artist='이무진', query='청춘만화'). 절대 가수명과 곡명을 한 단어로 붙이지 마세요. "
+            "재생 안내 시에는 도구 결과의 played 항목에 반환된 실제 곡명과 아티스트를 말씀하세요."
         ),
         parameters={
             "type": "OBJECT",
             "properties": {
                 "query": {
                     "type": "STRING",
-                    "description": "검색할 곡명, 아티스트명, 앨범명, 플레이리스트명 또는 spotify:... URI",
+                    "description": "검색할 곡 제목, 앨범명, 플레이리스트명 또는 spotify:... URI (예: '청춘만화', '밤편지', '잔잔한 재즈')",
+                },
+                "artist": {
+                    "type": "STRING",
+                    "description": "가수/아티스트명 (언급된 경우 반드시 분리 입력, 예: '이무진', '아이유')",
                 },
                 "kind": {
                     "type": "STRING",

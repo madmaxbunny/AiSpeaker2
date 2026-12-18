@@ -36,7 +36,7 @@ wakeword:
   cooldown_sec: 1.5
   keywords:
     - text: "헤이 버니"
-      aliases: ["헤이버니", "에이버니", "헤이보니", "에이반이", "hey bunny", "hey bony"]
+      aliases: ["헤이버니", "에이버니", "에이번이", "에번이", "에 번이", "헤이버이", "에이버이", "세이버이", "헤이보니", "헤이버디", "에이반이", "1번이", "hey bunny", "hey bony"]
       tokens: ""
       boost: 2.0
       threshold: 0.35
@@ -60,8 +60,9 @@ gemini:
     사용자가 '테스트 음악 들려줘', '테스트 음악 틀어줘' 등 테스트 음악 재생을 요청하면
     local_media_control(action="play", filename="/home/khlim/dream.mp3") 도구를 호출하여 /home/khlim/dream.mp3를 재생하고,
     짧게 안내한 뒤 end_conversation 도구를 호출하세요.
-    그 외 일반 음악·가수·앨범·플레이리스트 재생 요청은 spotify_play 도구로 스포티파이에서 검색·재생하고,
-    재생할 곡명과 아티스트를 짧게 안내한 뒤 end_conversation 도구를 호출하세요.
+    그 외 일반 음악·가수·앨범·플레이리스트 재생 요청은 spotify_play 도구로 스포티파이에서 검색·재생하세요.
+    가수와 곡 제목이 함께 나오면 반드시 artist(예: '이무진')와 query(예: '청춘만화')를 분리해 전달하고,
+    도구가 실제로 반환한 곡명과 아티스트를 짧게 안내한 뒤 end_conversation 도구를 호출하세요.
     음악 일시정지, 재개, 다음 곡, 이전 곡, 현재 곡 확인은 spotify_control(로컬 음악 재생 중이면 local_media_control)을 사용하세요.
     사용자가 '고마워', '이제 됐어', '종료해' 등 대화를 끝내려 하면 짧게 인사한 뒤 end_conversation 도구를 호출하세요.
   vad:

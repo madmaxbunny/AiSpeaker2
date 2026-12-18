@@ -5,6 +5,7 @@ Wants=pipewire.service wireplumber.service
 
 [Service]
 Type=simple
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do getent hosts apresolve.spotify.com >/dev/null 2>&1 && exit 0; sleep 1; done'
 ExecStart=/home/khlim/.local/bin/soloist --device-name "Bunny Speaker" --data-dir /home/khlim/.local/share/soloist --cache-dir /home/khlim/.cache/soloist --cache-size 512 --initial-volume 80 --ws 127.0.0.1:9090
 Restart=always
 RestartSec=5
