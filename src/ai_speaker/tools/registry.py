@@ -124,7 +124,7 @@ class ToolRegistry:
 
         call_args = dict(args or {})
 
-        # Two-step voice confirmation guard for high-impact tools (e.g. kakaotalk_send_message)
+        # Two-step voice confirmation guard for high-impact tools (e.g. outbound messaging)
         if tool.require_confirmation:
             confirmed = bool(call_args.pop("confirmed", False))
             if not confirmed:

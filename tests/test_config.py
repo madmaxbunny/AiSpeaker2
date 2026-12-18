@@ -35,6 +35,4 @@ def test_load_default_project_config(monkeypatch):
     assert cfg.spotify.soloist_ws_url == "ws://127.0.0.1:9090"
     assert cfg.spotify.client_id == "test-sp-id"
     assert cfg.spotify.client_secret == "test-sp-secret"
-    assert len(cfg.mcp_servers) == 1
-    assert cfg.mcp_servers[0].url == "http://127.0.0.1:8765/mcp"
-    assert "kakaotalk_send_message" in cfg.mcp_servers[0].require_confirmation
+    assert cfg.mcp_servers == []

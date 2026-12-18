@@ -14,7 +14,8 @@ Raspberry Pi 5 + Seeed Studio **reSpeaker XVF3800 4-Mic Array**(스피커 직결
 - **연동 도구 (Fast/Heavy 2계층)**:
   - **로컬 도구**: 볼륨 조절(`wpctl`), 로컬 음악 재생/덕킹(Audio Focus), 타이머, 현재 시각, 대화 종료
   - **Philips Hue**: 로컬 브리지 REST API 기반 On/Off · 밝기 · 색상 제어
-  - **KakaoTalk MCP (`agent-messenger-mcp`)**: Streamable HTTP(`127.0.0.1:8765/mcp`) 직접 연동 + `kakaotalk_send_message` 2단계 음성 확인 가드레일
+  - **Spotify Soloist + 공식 Web API**: 공식 헤드리스 Spotify Connect 재생(`ws://127.0.0.1:9090`) + 곡/아티스트 구조화 검색 + Audio Focus
+  - **MCP 브리지**: 공식 Streamable HTTP MCP 서버 연동 및 외부 발송 도구 2단계 음성 확인 가드레일
   - **Rakazo 브리지**: 복합 작업 비동기 위임 및 완료 시 IDLE 상태 음성 브리핑
 - **운영 모니터링 (`ops/monitor.py`)**: Zero-dependency 온도·전원(`vcgencmd get_throttled`)·CPU·RAM·Disk·USB·서비스 헬스체크
 

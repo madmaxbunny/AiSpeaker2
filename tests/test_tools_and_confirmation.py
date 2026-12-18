@@ -23,8 +23,8 @@ async def test_two_step_confirmation_guard():
         return {"ok": True, "sent": True}
 
     registry.register(
-        name="kakaotalk_send_message",
-        description="Send KakaoTalk message",
+        name="external_send_message",
+        description="Send external message",
         parameters={
             "type": "object",
             "properties": {
@@ -35,12 +35,12 @@ async def test_two_step_confirmation_guard():
         },
         handler=fake_send,
         require_confirmation=True,
-        source="mcp:kakaotalk",
+        source="mcp:messenger",
     )
 
     # First call without confirmed=True must NOT execute
     res1 = await registry.execute(
-        "kakaotalk_send_message", {"chat_id": "room1", "message": "안녕"}
+        "external_send_message", {"chat_id": "room1", "message": "안녕"}
     )
     assert res1["ok"] is False
     assert res1["status"] == "confirmation_required"
@@ -48,7 +48,7 @@ async def test_two_step_confirmation_guard():
 
     # Second call with confirmed=True executes and strips confirmed from handler args
     res2 = await registry.execute(
-        "kakaotalk_send_message",
+        "external_send_message",
         {"chat_id": "room1", "message": "안녕", "confirmed": True},
     )
     assert res2["ok"] is True

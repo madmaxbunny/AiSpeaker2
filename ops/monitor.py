@@ -46,7 +46,7 @@ FALLBACK_SPEC: dict[str, Any] = {
         }
     },
     "services": {
-        "kakaotalk_mcp_port": 8765,
+        "spotify_soloist_ws_port": 9090,
         "rakazo_default_port": 3100,
     },
     "monitoring_thresholds": {
@@ -94,11 +94,11 @@ fi
 
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 SPEAKER_SVC=$(systemctl --user is-active ai-speaker.service 2>/dev/null || echo "inactive")
-MCP_SVC=$(systemctl is-active agent-messenger-mcp.service 2>/dev/null || echo "inactive")
-if ss -tln 2>/dev/null | grep -q ":8765 "; then
-    MCP_PORT="listening"
+SOLOIST_SVC=$(systemctl --user is-active spotify-soloist.service 2>/dev/null || echo "inactive")
+if ss -tln 2>/dev/null | grep -q ":9090 "; then
+    SOLOIST_PORT="listening"
 else
-    MCP_PORT="closed"
+    SOLOIST_PORT="closed"
 fi
 
 echo "TEMP=$TEMP"
@@ -115,8 +115,8 @@ echo "DISK_PCT=$DISK_PCT"
 echo "UPTIME=$UPTIME"
 echo "XVF_USB=$XVF_USB"
 echo "SPEAKER_SVC=$SPEAKER_SVC"
-echo "MCP_SVC=$MCP_SVC"
-echo "MCP_PORT=$MCP_PORT"
+echo "SOLOIST_SVC=$SOLOIST_SVC"
+echo "SOLOIST_PORT=$SOLOIST_PORT"
 """
 
 
@@ -249,8 +249,8 @@ def print_health_report(host: str, user: str, local: bool, spec: dict[str, Any])
         xvf_str = "\033[32mconnected (2886:001a)\033[0m"
 
     speaker_svc = metrics.get("SPEAKER_SVC", "unknown")
-    mcp_svc = metrics.get("MCP_SVC", "unknown")
-    mcp_port = metrics.get("MCP_PORT", "unknown")
+    soloist_svc = metrics.get("SOLOIST_SVC", "unknown")
+    soloist_port = metrics.get("SOLOIST_PORT", "unknown")
 
     label = "local" if local else (f"{user}@{host}" if user else host)
     print("=" * 68)
@@ -265,7 +265,7 @@ def print_health_report(host: str, user: str, local: bool, spec: dict[str, Any])
     print("-" * 68)
     print(f"XVF3800 USB:   {xvf_str}")
     print(f"AI Speaker:    {speaker_svc} (systemd --user)")
-    print(f"KakaoTalk MCP: {mcp_svc} (port 8765: {mcp_port})")
+    print(f"Spotify Soloist: {soloist_svc} (ws 9090: {soloist_port})")
     print("=" * 68)
 
     if alerts:

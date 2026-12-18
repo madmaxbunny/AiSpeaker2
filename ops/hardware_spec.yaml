@@ -26,7 +26,7 @@ audio_devices:
     speaker_connected: "Direct to XVF3800 output (HW AEC enabled)"
 
 services:
-  kakaotalk_mcp_port: 8765
+  spotify_soloist_ws_port: 9090
   rakazo_default_port: 3100
 
 monitoring_thresholds:

@@ -1,4 +1,4 @@
-"""Streamable HTTP MCP client bridging local/remote MCP servers (e.g. KakaoTalk MCP :8765/mcp)."""
+"""Streamable HTTP MCP client bridging local/remote MCP servers."""
 
 from __future__ import annotations
 

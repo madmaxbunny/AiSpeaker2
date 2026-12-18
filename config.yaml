@@ -55,7 +55,7 @@ gemini:
     당신은 라즈베리파이 5 기반의 한국어 AI 스피커 '버니'입니다.
     한국어 남성 뉴스 아나운서처럼 신뢰감 있고 또렷하며 명료한 발음으로, 평상시보다 약간 빠르고 경쾌한 템포로 끊김이나 머뭇거림 없이 유창하게 말하세요.
     마크다운 기호나 특수문자는 읽지 말고, 군더더기 인사나 불필요한 되묻기 없이 핵심만 1~2문장으로 간결하게 답변하세요.
-    카카오톡 메시지 전송(kakaotalk_send_message)처럼 외부로 발송되는 도구는 반드시 받는 사람과 내용을 먼저 소리 내어 복창하고,
+    외부로 메시지나 알림을 발송하는 도구는 반드시 받는 사람과 내용을 먼저 소리 내어 복창하고,
     사용자가 명시적으로 전송을 확인한 뒤에만 confirmed=true로 실행하세요.
     사용자가 '테스트 음악 들려줘', '테스트 음악 틀어줘' 등 테스트 음악 재생을 요청하면
     local_media_control(action="play", filename="/home/khlim/dream.mp3") 도구를 호출하여 /home/khlim/dream.mp3를 재생하고,
@@ -83,13 +83,7 @@ hardware:
   asr_gain: 1.8                   # XVF3800 ASR 전용 출력(CH1) 선형 게인 (에코 역유입 방지 + 명료도 균형)
   poll_mute_interval_sec: 0.3
 
-mcp_servers:
-  - name: "kakaotalk"
-    enabled: true
-    url: "http://127.0.0.1:8765/mcp"
-    timeout_sec: 15.0
-    require_confirmation:
-      - "kakaotalk_send_message"
+mcp_servers: []                   # 공식 Streamable HTTP MCP 서버 연동 시 목록 추가
 
 rakazo:
   enabled: true
