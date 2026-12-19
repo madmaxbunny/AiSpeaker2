@@ -6,10 +6,11 @@ Raspberry Pi 5 + Seeed Studio **reSpeaker XVF3800 4-Mic Array**(스피커 직결
 - **기본 설계 & 연동 구조**: [Raspberry Pi 5와 Gemini Live API 기반 AI 스피커 기본 설계 및 연동 구조](https://madmaxbunny.github.io/posts/208-raspberry-pi5-gemini-live-ai-speaker-architecture/) *(상세 기술 명세: [DESIGN.md](DESIGN.md))*
 - **애드온 기능 문서**:
   - [애드온 #1: Spotify Soloist와 공식 Web API 음악 재생 연동](https://madmaxbunny.github.io/posts/209-ai-speaker-addon-spotify-soloist-integration/)
+  - [애드온 #2: 블루투스 스피커 환경 실시간 지연 보정 및 AI 에코 제거 (GCC-PHAT + DTLN-AEC)](https://madmaxbunny.github.io/posts/210-ai-speaker-addon-bluetooth-neural-aec/)
 
 ## 주요 기능
 - **Gemini Live API (`gemini-4-live`)**: 16kHz PCM 입력 / 24kHz PCM 출력 양방향 실시간 음성 대화, 서버 자동 VAD, 네이티브 Barge-in(말 끊기 시 출력 큐 즉시 Flush)
-- **로컬 한국어 커스텀 Wake Word (`sherpa-onnx` + `Silero VAD`)**: 100% 오프라인 오픈소스(무료/만료 없음), `config.yaml`에서 호출어 자유 변경 + 1.5초 Pre-roll 버퍼
+- **로컬 한국어 커스텀 Wake Word (`sherpa-onnx` + `Silero VAD`)**: 100% 오프라인 오픈소스(무료/만료 없음), `config.yaml`에서 호출어 자유 변경 + 블루투스 환경 듀얼 채널 하이브리드(`FL` 선형 마이크 + `GCC-PHAT` 실시간 지연 보정 + `DTLN-AEC-128` ONNX) 에코 제거
 - **XVF3800 하드웨어 제어 (`pyusb`)**: 12x RGB LED 상태 표시(`IDLE/LISTENING/THINKING/SPEAKING/MUTED`), DOA 각도 조회, 채널 매핑 점검, 물리 Mute 버튼 감지
 - **연동 도구 (Fast/Heavy 2계층)**:
   - **로컬 도구**: 볼륨 조절(`wpctl`), 로컬 음악 재생/덕킹(Audio Focus), 타이머, 현재 시각, 대화 종료

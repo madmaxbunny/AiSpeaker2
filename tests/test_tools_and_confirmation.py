@@ -89,6 +89,23 @@ async def test_philips_hue_tools():
     assert captured_requests[2][1] == {"on": True, "hue": 46920, "sat": 254}
 
 
+def test_philips_hue_skips_unconfigured_or_placeholder():
+    registry = ToolRegistry()
+    # Placeholder username in .env must NOT register hue_* tools
+    cfg_placeholder = PhilipsHueConfig(
+        enabled=True,
+        host="192.0.2.10",
+        username="your_hue_bridge_username_here",
+    )
+    assert register_philips_hue_tools(registry, cfg_placeholder) is None
+    assert registry.tool_names == []
+
+    # Empty host must also skip
+    cfg_no_host = PhilipsHueConfig(enabled=True, host="", username="real-token-123")
+    assert register_philips_hue_tools(registry, cfg_no_host) is None
+    assert registry.tool_names == []
+
+
 @pytest.mark.asyncio
 async def test_rakazo_delegate_and_completion_poll():
     announcements: list[str] = []

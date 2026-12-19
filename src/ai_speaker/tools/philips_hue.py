@@ -44,6 +44,20 @@ COLOR_PRESETS: dict[str, tuple[int, int]] = {
 }
 
 
+def _is_placeholder(value: str) -> bool:
+    v = value.strip().lower()
+    if not v:
+        return True
+    return v.startswith("your_") or v.endswith("_here") or v in {"changeme", "placeholder", "example"}
+
+
+def is_hue_configured(config: PhilipsHueConfig) -> bool:
+    """Return True only when Philips Hue is enabled with real (non-placeholder) host & username."""
+    if not config.enabled:
+        return False
+    return not _is_placeholder(config.host) and not _is_placeholder(config.username)
+
+
 class PhilipsHueClient:
     """Non-blocking HTTP client for local Philips Hue Bridge v1 REST API."""
 
@@ -58,10 +72,10 @@ class PhilipsHueClient:
     async def _put_state(self, payload: dict[str, Any], light_id: int | None = None) -> dict[str, Any]:
         if not self.config.enabled:
             return {"ok": False, "error": "Philips Hue 연동이 비활성화되어 있습니다."}
-        if not self.config.host or not self.config.username:
+        if _is_placeholder(self.config.host) or _is_placeholder(self.config.username):
             return {
                 "ok": False,
-                "error": "Philips Hue 설정(host 또는 .env의 HUE_USERNAME)이 비어 있습니다.",
+                "error": "Philips Hue 설정(HUE_HOST 또는 .env의 HUE_USERNAME)이 완료되지 않았습니다.",
             }
 
         url = self._state_url(light_id)
@@ -117,6 +131,11 @@ def register_philips_hue_tools(
     client: PhilipsHueClient | None = None,
 ) -> PhilipsHueClient | None:
     if not config.enabled:
+        return None
+    if client is None and not is_hue_configured(config):
+        logger.info(
+            "Philips Hue tools skipped (HUE_HOST or HUE_USERNAME not configured in .env)."
+        )
         return None
     hue_client = client or PhilipsHueClient(config)
 

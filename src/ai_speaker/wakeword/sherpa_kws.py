@@ -231,6 +231,14 @@ class SherpaKoreanWakeWord(WakeWordEngine):
         self._silence_samples = 0
         self._cooldown_until = 0.0
         self._last_text = ""
+        self._music_playing = False
+
+    def set_music_playing(self, playing: bool) -> None:
+        """Inform detector whether background music is active (enables tighter music-tail matching)."""
+        flag = bool(playing)
+        if flag != self._music_playing:
+            self._music_playing = flag
+            logger.debug("WakeWord music_playing mode -> %s", flag)
 
     def initialize(self) -> None:
         import sherpa_onnx  # type: ignore
@@ -342,27 +350,66 @@ class SherpaKoreanWakeWord(WakeWordEngine):
         self._utt_total_fed = 0
         self._last_sv_eval_fed = 0
 
+    @staticmethod
+    def _normalize_for_sense_voice(audio: np.ndarray) -> np.ndarray:
+        """Apply safe peak normalization so quiet post-AEC double-talk is clear for SenseVoice."""
+        if audio.size == 0:
+            return audio
+        peak = float(np.max(np.abs(audio)))
+        if peak < 0.008 or peak >= 0.65:
+            return audio
+        gain = min(8.0, 0.65 / peak)
+        return np.clip(audio * gain, -1.0, 1.0).astype(np.float32, copy=False)
+
+    def _decode_sense_voice_chunk(self, audio: np.ndarray) -> str:
+        assert self._offline_recognizer is not None
+        norm = self._normalize_for_sense_voice(audio)
+        stream = self._offline_recognizer.create_stream()
+        stream.accept_waveform(self.sample_rate, norm)
+        self._offline_recognizer.decode_stream(stream)
+        return getattr(stream.result, "text", "").strip()
+
     def _eval_sense_voice(self, now: float, log_no_match: bool) -> WakeWordMatch | None:
         if self._offline_recognizer is None or self._utt_samples < int(self.sample_rate * 0.35):
             return None
         audio = np.concatenate(list(self._utt_chunks))
-        stream = self._offline_recognizer.create_stream()
-        stream.accept_waveform(self.sample_rate, audio)
-        self._offline_recognizer.decode_stream(stream)
-        text = getattr(stream.result, "text", "").strip()
+        threshold = (
+            max(0.62, self.config.similarity_threshold - 0.08)
+            if self._music_playing
+            else self.config.similarity_threshold
+        )
+
+        text = self._decode_sense_voice_chunk(audio)
         self._last_sv_eval_fed = self._utt_total_fed
+
+        matched_kw: str | None = None
+        score = 0.0
+        if text:
+            matched_kw, score = match_korean_wakeword(
+                text, self.config.keywords, threshold=threshold
+            )
+
+        # If music/VAD kept buffer long (>1.6s), also decode the latest 1.4s tail cleanly
+        tail_samples = int(self.sample_rate * 1.4)
+        if matched_kw is None and audio.size > int(self.sample_rate * 1.6):
+            tail_text = self._decode_sense_voice_chunk(audio[-tail_samples:])
+            if tail_text and tail_text != text:
+                t_kw, t_score = match_korean_wakeword(
+                    tail_text, self.config.keywords, threshold=threshold
+                )
+                if t_kw is not None or t_score > score:
+                    matched_kw, score, text = t_kw, t_score, tail_text
+
         if not text:
             return None
 
-        matched_kw, score = match_korean_wakeword(
-            text, self.config.keywords, threshold=self.config.similarity_threshold
-        )
         if matched_kw is not None:
             logger.info(
-                "[wake word 감지] keyword='%s' (mode=sense_voice, heard='%s', score=%.2f)",
+                "[wake word 감지] keyword='%s' (mode=sense_voice, heard='%s', score=%.2f, music=%s)",
                 matched_kw,
                 text,
                 score,
+                self._music_playing,
             )
             self._clear_utterance()
             self._in_speech = False
@@ -423,8 +470,8 @@ class SherpaKoreanWakeWord(WakeWordEngine):
             self._push_utterance(samples)
             # Mid-utterance check (triggers even if user keeps speaking right after wake word)
             if (
-                self._utt_samples >= int(self.sample_rate * 0.85)
-                and (self._utt_total_fed - self._last_sv_eval_fed) >= int(self.sample_rate * 0.40)
+                self._utt_samples >= int(self.sample_rate * 0.75)
+                and (self._utt_total_fed - self._last_sv_eval_fed) >= int(self.sample_rate * 0.32)
             ):
                 return self._eval_sense_voice(now, log_no_match=False)
             return None

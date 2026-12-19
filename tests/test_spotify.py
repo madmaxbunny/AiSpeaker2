@@ -195,19 +195,27 @@ async def test_soloist_ws_tools_and_audio_focus():
             await asyncio.sleep(0.1)
 
             registry = ToolRegistry()
-            register_spotify_tools(registry, cfg, controller=ctrl)
+            end_calls: list[bool] = []
+            register_spotify_tools(
+                registry,
+                cfg,
+                controller=ctrl,
+                on_stop_playback=lambda: local_stopped.append(False),
+                on_end_conversation=lambda: end_calls.append(True),
+            )
 
-            # 1. Search & play triggers activate (since inactive) + play(uri) and stops local media
+            # 1. Search & play triggers activate (since inactive) + play(uri), stops local media, and requests session end
             res = await registry.execute("spotify_play", {"query": "아이유 밤편지", "kind": "track"})
             assert res["ok"] is True
             assert res["played"]["uri"] == "spotify:track:iu-01"
             assert local_stopped == [True]
+            assert len(end_calls) == 1
             assert [c["command"] for c in received_commands[:2]] == ["activate", "play"]
             assert received_commands[1]["uri"] == "spotify:track:iu-01"
 
             # 2. Audio Focus pauses while speaking, then resumes when returning to IDLE
             received_commands.clear()
-            await soloist.pause_for_voice()
+            assert await soloist.pause_for_voice() is True
             assert [c["command"] for c in received_commands] == ["pause"]
             await soloist.resume_after_voice()
             assert [c["command"] for c in received_commands] == ["pause", "play"]
@@ -221,11 +229,13 @@ async def test_soloist_ws_tools_and_audio_focus():
                 {"type": "command", "command": "set_repeat_track", "enabled": True},
             ]
 
-            # 4. Manual pause prevents Audio Focus auto-resume
+            # 4. Manual pause/stop also stops local media, requests session end, and prevents Audio Focus auto-resume
             received_commands.clear()
-            await soloist.pause_for_voice()
+            assert await soloist.pause_for_voice() is True
             r_pause = await registry.execute("spotify_control", {"action": "pause"})
             assert r_pause["ok"] is True
+            assert local_stopped[-1] is False
+            assert len(end_calls) == 2
             received_commands.clear()
             await soloist.resume_after_voice()
             assert received_commands == []

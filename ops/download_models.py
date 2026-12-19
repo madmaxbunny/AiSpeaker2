@@ -78,6 +78,17 @@ def download_korean_kws(kws_dir: Path) -> None:
     print(f"[ok] Korean Zipformer model ready in {kws_dir}")
 
 
+# Official MIT-licensed breizhn/DTLN-aec-128 ONNX models for Bluetooth neural echo cancellation
+DTLN_AEC_BASE_URL = "https://huggingface.co/ChatPanel/dtln-aec-128/resolve/main"
+DTLN_AEC_FILES = ("model_128_1.onnx", "model_128_2.onnx")
+
+
+def download_dtln_aec(dest_dir: Path) -> None:
+    for fname in DTLN_AEC_FILES:
+        download_file(f"{DTLN_AEC_BASE_URL}/{fname}", dest_dir / fname)
+    print(f"[ok] DTLN-AEC-128 ONNX models ready in {dest_dir}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download local Wake Word and VAD ONNX models")
     parser.add_argument("--models-dir", default="models", help="Target models directory")
@@ -89,6 +100,7 @@ def main() -> None:
     )
     parser.add_argument("--skip-vad", action="store_true", help="Skip Silero VAD download")
     parser.add_argument("--skip-kws", action="store_true", help="Skip Wake Word model download")
+    parser.add_argument("--skip-aec", action="store_true", help="Skip DTLN-AEC-128 ONNX download")
     args = parser.parse_args()
 
     models_dir = Path(args.models_dir)
@@ -99,6 +111,8 @@ def main() -> None:
             download_sense_voice(models_dir / "sense-voice")
         else:
             download_korean_kws(models_dir / "kws-korean")
+    if not args.skip_aec:
+        download_dtln_aec(models_dir / "dtln-aec-128")
     print("All requested models are ready.")
 
 

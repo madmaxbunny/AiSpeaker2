@@ -66,11 +66,24 @@ class AudioCapture:
         self._reader_thread: threading.Thread | None = None
         self._running = False
         self._muted = False
+        self._active_channel = min(config.input_channel, max(1, config.input_channels) - 1)
+        self._input_gain = 1.0
 
     def set_muted(self, muted: bool) -> None:
         self._muted = muted
         if muted:
             self.preroll.clear()
+
+    def set_active_channel(self, channel: int, gain: float = 1.0) -> None:
+        """Switch active input channel & digital gain dynamically (e.g. FL linear mic during BT music)."""
+        channels = max(1, self.config.input_channels)
+        ch = max(0, min(int(channel), channels - 1))
+        g = max(0.1, min(10.0, float(gain)))
+        if ch == self._active_channel and abs(g - self._input_gain) < 1e-3:
+            return
+        self._active_channel = ch
+        self._input_gain = g
+        logger.info("AudioCapture active channel switched: ch=%d, gain=%.2fx", ch, g)
 
     def start(self, loop: asyncio.AbstractEventLoop) -> None:
         if self._running:
@@ -126,9 +139,16 @@ class AudioCapture:
                     continue
                 if channels > 1:
                     arr = np.frombuffer(raw, dtype=np.int16).reshape(-1, channels)
-                    pcm_bytes = np.ascontiguousarray(arr[:, selected_ch], dtype=np.int16).tobytes()
+                    ch = min(self._active_channel, channels - 1)
+                    mono = arr[:, ch]
                 else:
-                    pcm_bytes = raw
+                    mono = np.frombuffer(raw, dtype=np.int16)
+                gain = self._input_gain
+                if abs(gain - 1.0) > 1e-3:
+                    scaled = np.clip(mono.astype(np.float32) * gain, -32768.0, 32767.0).astype(np.int16)
+                    pcm_bytes = np.ascontiguousarray(scaled, dtype=np.int16).tobytes()
+                else:
+                    pcm_bytes = np.ascontiguousarray(mono, dtype=np.int16).tobytes()
                 self.preroll.append(pcm_bytes)
                 if self._loop is not None and not self._loop.is_closed():
                     self._loop.call_soon_threadsafe(self._enqueue_nowait, pcm_bytes)
@@ -161,9 +181,13 @@ class AudioCapture:
             if self._muted:
                 return
             if indata.ndim == 2:
-                mono = indata[:, selected_ch]
+                ch = min(self._active_channel, indata.shape[1] - 1)
+                mono = indata[:, ch]
             else:
                 mono = indata
+            gain = self._input_gain
+            if abs(gain - 1.0) > 1e-3:
+                mono = np.clip(mono.astype(np.float32) * gain, -32768.0, 32767.0).astype(np.int16)
             pcm_bytes = np.ascontiguousarray(mono, dtype=np.int16).tobytes()
             self.preroll.append(pcm_bytes)
             if self._loop is not None and not self._loop.is_closed():

@@ -245,13 +245,25 @@ class XVF3800Controller:
         }
 
     def configure_for_asr(self, asr_gain: float = 3.0) -> None:
-        """Enable XVF3800 dedicated ASR beam output (Channel R / index 1) with tuned gain."""
+        """Configure XVF3800 dual-channel output:
+
+        - Channel L (index 0): Category 3, Source 0 (Linear Amplified Raw Mic 0 — omnidirectional,
+          -41ms lower latency, optimal linear echo path for PipeWire WebRTC AEC3 during Bluetooth music).
+        - Channel R (index 1): Dedicated 4-mic ASR beam output (7, 3) with tuned gain for quiet/dialog.
+        """
         if not self.connected:
             return
         gain = max(0.5, min(20.0, float(asr_gain)))
         ok1 = self.write_param("AEC_ASROUTONOFF", [1])
         ok2 = self.write_param("AEC_ASROUTGAIN", [gain])
-        logger.info("XVF3800 ASR output configured (ASROUTONOFF=1 [%s], ASROUTGAIN=%.1f [%s])", ok1, gain, ok2)
+        ok3 = self.write_param("AUDIO_MGR_OP_L", [3, 0])
+        logger.info(
+            "XVF3800 dual-channel configured (FL=linear_mic0(3,0) [%s], FR=ASR_beam ASROUTONOFF=1 [%s] ASROUTGAIN=%.1f [%s])",
+            ok3,
+            ok1,
+            gain,
+            ok2,
+        )
 
     def get_doa(self) -> DoaTelemetry | None:
         azimuths = self.read_param("AEC_AZIMUTH_VALUES")

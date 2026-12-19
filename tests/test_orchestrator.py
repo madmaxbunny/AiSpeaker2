@@ -133,6 +133,7 @@ class FakeLiveSession:
 async def test_orchestrator_wake_barge_in_and_followup_timeout():
     cfg = AppConfig()
     cfg.audio.barge_in_enabled = True
+    cfg.audio.neural_aec_enabled = False
     cfg.mcp_servers = []
     cfg.rakazo.enabled = False
     cfg.philips_hue.enabled = False
@@ -195,6 +196,86 @@ async def test_orchestrator_wake_barge_in_and_followup_timeout():
     assert created_sessions[0].is_open is False
     assert media.voice_paused is False
     assert "end" in player.chimes
+
+    orch.request_stop()
+    await runner
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_waits_for_post_tool_announcement_and_drops_duplicate_turn():
+    cfg = AppConfig()
+    cfg.audio.barge_in_enabled = False
+    cfg.audio.neural_aec_enabled = False
+    cfg.mcp_servers = []
+    cfg.rakazo.enabled = False
+    cfg.philips_hue.enabled = False
+    cfg.spotify.enabled = False
+    cfg.gemini.no_speech_timeout_sec = 5.0
+    cfg.gemini.followup_timeout_sec = 5.0
+
+    capture = FakeCapture()
+    player = FakePlayer()
+    media = FakeMedia()
+    hw = FakeHw()
+    ww = FakeWakeWord()
+    created_sessions: list[FakeLiveSession] = []
+
+    def session_factory(gcfg, reg, cbs):
+        s = FakeLiveSession(gcfg, reg, cbs)
+        created_sessions.append(s)
+        return s
+
+    orch = AiSpeakerOrchestrator(
+        config=cfg,
+        wakeword_enabled=True,
+        capture=capture,
+        player=player,
+        media=media,
+        hw=hw,
+        wakeword=ww,
+        session_factory=session_factory,
+    )
+
+    runner = asyncio.create_task(orch.run())
+    await asyncio.sleep(0.05)
+
+    # Trigger wake word
+    await capture.frame_queue.put(b"WAKE" + b"\x00" * 636)
+    await asyncio.sleep(0.05)
+    session = created_sessions[0]
+    assert orch.state == SpeakerState.LISTENING
+
+    # Tool (e.g. spotify_play) starts and requests end_conversation
+    session.callbacks.on_tool_start("spotify_play")
+    orch._request_end_conversation()
+    # Immediate empty turn_complete before Gemini speaks must NOT close session prematurely
+    session.callbacks.on_turn_complete()
+    await asyncio.sleep(0.15)
+    assert session.is_open is True
+    assert orch.state == SpeakerState.LISTENING
+
+    # Mic audio must be gated once end_conversation is requested
+    sent_before = len(session.sent_audio)
+    await capture.frame_queue.put(b"\x01\x00" * 320)
+    await asyncio.sleep(0.05)
+    assert len(session.sent_audio) == sent_before
+
+    # Now Gemini speaks its single confirmation
+    session.callbacks.on_audio_chunk(b"\x33\x00" * 100)
+    assert orch.state == SpeakerState.SPEAKING
+    session.callbacks.on_turn_complete()
+    assert orch._end_turn_completed is True
+
+    # A duplicate second turn from Gemini while first confirmation drains must be dropped
+    chunks_after_first = len(player.pcm_chunks)
+    session.callbacks.on_audio_chunk(b"\x44\x00" * 100)
+    assert len(player.pcm_chunks) == chunks_after_first
+
+    # Once playback finishes, session closes promptly
+    player.is_playing = False
+    await asyncio.sleep(0.15)
+    assert session.is_open is False
+    assert orch.state == SpeakerState.IDLE
 
     orch.request_stop()
     await runner

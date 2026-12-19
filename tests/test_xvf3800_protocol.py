@@ -61,3 +61,7 @@ def test_xvf3800_controller_reads_and_led_states():
 
     ctrl.set_state_led(SpeakerState.MUTED)
     assert (20, 12, bytes([LedEffect.SINGLE_COLOR])) in dev.writes
+
+    ctrl.configure_for_asr(1.8)
+    # Must route FL to linear amplified raw mic 0 (3, 0) for WebRTC AEC3 during Bluetooth playback
+    assert (35, 15, bytes([3, 0])) in dev.writes

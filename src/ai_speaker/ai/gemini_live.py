@@ -27,6 +27,16 @@ class LiveSessionCallbacks:
 def build_live_config(config: GeminiConfig, registry: ToolRegistry) -> dict[str, Any]:
     """Construct LiveConnectConfig dict compatible with google-genai v1beta."""
     decls = registry.to_gemini_declarations()
+    speech_cfg: dict[str, Any] = {
+        "voice_config": {
+            "prebuilt_voice_config": {
+                "voice_name": config.voice,
+            }
+        }
+    }
+    if config.language_code:
+        speech_cfg["language_code"] = config.language_code
+
     live_cfg: dict[str, Any] = {
         "response_modalities": ["AUDIO"],
         "input_audio_transcription": {},
@@ -34,13 +44,7 @@ def build_live_config(config: GeminiConfig, registry: ToolRegistry) -> dict[str,
         "system_instruction": {
             "parts": [{"text": config.system_instruction}],
         },
-        "speech_config": {
-            "voice_config": {
-                "prebuilt_voice_config": {
-                    "voice_name": config.voice,
-                }
-            }
-        },
+        "speech_config": speech_cfg,
         "realtime_input_config": {
             "automatic_activity_detection": {
                 "disabled": config.vad.disabled,
@@ -90,11 +94,29 @@ class GeminiLiveSession:
             http_options={"api_version": self.config.api_version},
         )
         live_cfg = build_live_config(self.config, self.registry)
-        self._cm = client.aio.live.connect(model=self.config.model, config=live_cfg)
-        self._session = await self._cm.__aenter__()
+        try:
+            self._cm = client.aio.live.connect(model=self.config.model, config=live_cfg)
+            self._session = await self._cm.__aenter__()
+        except Exception as exc:
+            if "language_code" in live_cfg.get("speech_config", {}):
+                logger.warning(
+                    "Gemini Live connect failed with language_code=%s (%s); retrying without language_code.",
+                    self.config.language_code,
+                    exc,
+                )
+                live_cfg["speech_config"].pop("language_code", None)
+                self._cm = client.aio.live.connect(model=self.config.model, config=live_cfg)
+                self._session = await self._cm.__aenter__()
+            else:
+                raise
         self._closed.clear()
         self._recv_task = asyncio.create_task(self._receive_loop(), name="gemini-live-recv")
-        logger.info("Gemini Live session opened (model=%s, voice=%s)", self.config.model, self.config.voice)
+        logger.info(
+            "Gemini Live session opened (model=%s, voice=%s, lang=%s)",
+            self.config.model,
+            self.config.voice,
+            live_cfg.get("speech_config", {}).get("language_code", "auto"),
+        )
 
     async def send_audio(self, pcm16_bytes: bytes, sample_rate: int = 16000) -> None:
         if not self.is_open or not pcm16_bytes:

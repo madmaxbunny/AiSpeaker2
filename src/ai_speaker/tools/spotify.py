@@ -652,8 +652,8 @@ class SoloistClient:
     # ------------------------------------------------------------------
     # Audio Focus integration (called by AiSpeakerOrchestrator)
     # ------------------------------------------------------------------
-    async def pause_for_voice(self) -> None:
-        """Pause Spotify playback while an AI voice session is active."""
+    async def pause_for_voice(self) -> bool:
+        """Pause Spotify playback while an AI voice session is active. Returns True if paused."""
         if (
             self.state.connected
             and self.state.logged_in
@@ -666,6 +666,8 @@ class SoloistClient:
                 self._paused_by_voice = True
                 self.state.is_paused = True
                 logger.info("Audio Focus: paused Spotify Soloist for voice session.")
+                return True
+        return False
 
     async def resume_after_voice(self) -> None:
         """Resume Spotify playback after returning to IDLE if it was paused for voice."""
@@ -773,6 +775,8 @@ def register_spotify_tools(
     config: SpotifyConfig,
     controller: SpotifyController | None = None,
     on_start_playback: Callable[[], None] | None = None,
+    on_stop_playback: Callable[[], None] | None = None,
+    on_end_conversation: Callable[[], None] | None = None,
 ) -> SpotifyController | None:
     """Register Spotify Soloist + Web API tools in ToolRegistry."""
     if not config.enabled:
@@ -787,16 +791,27 @@ def register_spotify_tools(
         kind = str(args.get("kind", "track")).strip().lower() or "track"
         shuffle = args.get("shuffle")
         shuffle_val = bool(shuffle) if shuffle is not None else None
-        return await ctrl.search_and_play(query=query, kind=kind, shuffle=shuffle_val, artist=artist)
+        res = await ctrl.search_and_play(query=query, kind=kind, shuffle=shuffle_val, artist=artist)
+        if res.get("ok") and on_end_conversation is not None:
+            on_end_conversation()
+        return res
 
     async def _spotify_control(args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action", "status")).strip().lower()
         if action in ("pause", "stop"):
-            return await ctrl.soloist.pause_manual()
+            if on_stop_playback is not None:
+                on_stop_playback()
+            res = await ctrl.soloist.pause_manual()
+            if res.get("ok") and on_end_conversation is not None:
+                on_end_conversation()
+            return res
         if action in ("resume", "play"):
             if ctrl._on_start_playback is not None:
                 ctrl._on_start_playback()
-            return await ctrl.soloist.resume_manual()
+            res = await ctrl.soloist.resume_manual()
+            if res.get("ok") and on_end_conversation is not None:
+                on_end_conversation()
+            return res
         if action == "next":
             return await ctrl.soloist.skip_next()
         if action in ("prev", "previous"):

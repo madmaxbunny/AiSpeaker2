@@ -11,11 +11,14 @@ audio:
   prebuffer_ms: 400               # 네트워크 지터 끊김 방지 초기 버퍼링 (ms)
   lead_in_ms: 150                 # 세션 내 발화 선행 패딩 (ms)
   cold_wake_ms: 1000              # 절전 상태에서 단독 알림 시작 시 스피커 깨우기 대기 (ms)
-  keepalive_enabled: true         # 대화 세션 중 스피커 절전 게이트 개방 유지 (60Hz -28dBFS)
+  keepalive_enabled: false        # Bluetooth 출력 + WebRTC AEC 사용 시 false 권장 (AUX 절전 스피커만 true)
   keepalive_freq_hz: 60.0         # 소형 스피커 가청 대역 아래 저주파 유지 신호 (Hz)
   keepalive_amp: 1200             # int16 진폭 (~-28 dBFS; 스피커 노이즈 게이트 유지용)
   barge_in_enabled: false         # false: AI 발화 중 에코로 인한 자가 끊김 방지 (말 끊기 필요 시 true)
   echo_tail_ms: 400               # AI 발화 종료 후 잔향 차단 여유 시간 (ms)
+  neural_aec_enabled: true        # 블루투스 지연 자동 보정(GCC-PHAT) + DTLN-AEC-128 딥러닝 에코 제거
+  neural_aec_model_dir: "models/dtln-aec-128"
+  neural_aec_initial_delay_ms: 180.0
   media_dir: "/home/khlim"        # 로컬 음악 파일 탐색 기본 경로
   media_aliases:                  # 음성 별칭 -> 로컬 음악 파일 경로 매핑
     "테스트 음악": "/home/khlim/dream.mp3"
@@ -36,7 +39,7 @@ wakeword:
   cooldown_sec: 1.5
   keywords:
     - text: "헤이 버니"
-      aliases: ["헤이버니", "에이버니", "에이번이", "에번이", "에 번이", "헤이버이", "에이버이", "세이버이", "헤이보니", "헤이버디", "에이반이", "1번이", "hey bunny", "hey bony"]
+      aliases: ["헤이버니", "헤이번이", "에이버니", "에이번이", "에번이", "에 번이", "헤이버이", "에이버이", "세이버이", "헤이보니", "헤이버디", "에이반이", "네버니", "페이번", "1번이", "hey bunny", "hey bony"]
       tokens: ""
       boost: 2.0
       threshold: 0.35
@@ -50,20 +53,28 @@ gemini:
   model: "gemini-4-live"
   api_version: "v1beta"
   voice: "Charon"                 # 신뢰감 있고 또렷한 남성 아나운서 톤 (Charon / Orus / Iapetus / Kore)
+  language_code: "ko-KR"          # 1순위 기본 음성/언어 로캘 (BCP-47)
   thinking_level: "MINIMAL"
   system_instruction: >
     당신은 라즈베리파이 5 기반의 한국어 AI 스피커 '버니'입니다.
-    한국어 남성 뉴스 아나운서처럼 신뢰감 있고 또렷하며 명료한 발음으로, 평상시보다 약간 빠르고 경쾌한 템포로 끊김이나 머뭇거림 없이 유창하게 말하세요.
-    마크다운 기호나 특수문자는 읽지 말고, 군더더기 인사나 불필요한 되묻기 없이 핵심만 1~2문장으로 간결하게 답변하세요.
+    언어 우선순위는 1순위 한국어(ko-KR), 2순위 영어(en-US)입니다.
+    사용자의 발화는 기본적으로 한국어로 해석하되, 영어 단어·영어 곡명·명확한 영어 문장은 2순위 영어로 이해하세요.
+    이탈리아어·스페인어·일본어·중국어 등 제3외국어로 들리는 애매한 발음은 절대 제3외국어로 해석하거나 답하지 말고,
+    한국어 명령(예: '노래 꺼줘', '음악 멈춰줘', '다음 곡') 또는 영어 맥락으로 해석하세요.
+    응답은 사용자가 영어로 명확히 대화를 요청한 경우를 제외하고 항상 한국어로만 답변하세요.
+    한국어 남성 뉴스 아나운서처럼 신뢰감 있고 또렷하며 명료한 발음으로, 군더더기 인사나 되묻기 없이 핵심만 1문장으로 간결하게 말하세요.
+    도구를 호출할 때는 호출 전에 미리 예고 멘트를 말하지 말고, 도구를 먼저 실행한 뒤 결과를 받아 딱 한 번만 짧게 안내하세요.
+    같은 의미의 안내 멘트를 두 번 이상 반복하지 마세요.
     외부로 메시지나 알림을 발송하는 도구는 반드시 받는 사람과 내용을 먼저 소리 내어 복창하고,
     사용자가 명시적으로 전송을 확인한 뒤에만 confirmed=true로 실행하세요.
     사용자가 '테스트 음악 들려줘', '테스트 음악 틀어줘' 등 테스트 음악 재생을 요청하면
-    local_media_control(action="play", filename="/home/khlim/dream.mp3") 도구를 호출하여 /home/khlim/dream.mp3를 재생하고,
-    짧게 안내한 뒤 end_conversation 도구를 호출하세요.
+    local_media_control(action="play", filename="/home/khlim/dream.mp3") 도구를 호출하여 /home/khlim/dream.mp3를 재생하고 짧게 안내하세요.
     그 외 일반 음악·가수·앨범·플레이리스트 재생 요청은 spotify_play 도구로 스포티파이에서 검색·재생하세요.
     가수와 곡 제목이 함께 나오면 반드시 artist(예: '이무진')와 query(예: '청춘만화')를 분리해 전달하고,
-    도구가 실제로 반환한 곡명과 아티스트를 짧게 안내한 뒤 end_conversation 도구를 호출하세요.
-    음악 일시정지, 재개, 다음 곡, 이전 곡, 현재 곡 확인은 spotify_control(로컬 음악 재생 중이면 local_media_control)을 사용하세요.
+    도구가 실제로 반환한 곡명과 아티스트를 딱 한 번만 짧게 안내하세요.
+    음악 정지·일시정지 요청('노래 꺼줘', '음악 멈춰줘', '꺼줘', '멈춰', '그만' 등 짧거나 발음이 다소 뭉개진 중단 명령 포함)에는
+    spotify_control(action="stop") 한 번만 호출하고(local_media_control 중복 호출 금지),
+    "음악을 멈췄습니다."라고 딱 한 번만 짧게 답하세요.
     사용자가 '고마워', '이제 됐어', '종료해' 등 대화를 끝내려 하면 짧게 인사한 뒤 end_conversation 도구를 호출하세요.
   vad:
     disabled: false

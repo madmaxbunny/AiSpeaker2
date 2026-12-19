@@ -30,6 +30,9 @@ class AudioConfig:
     keepalive_amp: int = 1200
     barge_in_enabled: bool = False
     echo_tail_ms: int = 400
+    neural_aec_enabled: bool = True
+    neural_aec_model_dir: str = "models/dtln-aec-128"
+    neural_aec_initial_delay_ms: float = 180.0
     media_dir: str = "/home/khlim"
     media_aliases: dict[str, str] = field(default_factory=dict)
 
@@ -75,6 +78,7 @@ class GeminiConfig:
     model: str = "gemini-4-live"
     api_version: str = "v1beta"
     voice: str = "Aoede"
+    language_code: str = "ko-KR"
     thinking_level: str = "MINIMAL"
     system_instruction: str = (
         "당신은 라즈베리파이 5 기반의 친근하고 유능한 한국어 AI 스피커입니다. "

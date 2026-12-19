@@ -27,6 +27,7 @@ def test_load_default_project_config(monkeypatch):
     assert cfg.wakeword.engine == "sherpa-onnx"
     assert cfg.wakeword.keywords[0].text == "헤이 버니"
     assert cfg.gemini.model == "gemini-4-live"
+    assert cfg.gemini.language_code == "ko-KR"
     assert cfg.gemini.api_key == "test-gem-key"
     assert cfg.philips_hue.host == "192.0.2.10"
     assert cfg.philips_hue.username == "test-hue-user"

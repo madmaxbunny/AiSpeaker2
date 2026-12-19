@@ -144,3 +144,28 @@ def test_player_lead_in_and_keepalive():
     assert drained[1600:] == payload
 
 
+def test_capture_active_channel_switch_and_sense_voice_normalization():
+    from ai_speaker.audio.capture import AudioCapture
+    from ai_speaker.wakeword.sherpa_kws import SherpaKoreanWakeWord
+
+    cap = AudioCapture(AudioConfig(input_channels=2, input_channel=1))
+    assert cap._active_channel == 1
+    assert cap._input_gain == 1.0
+    cap.set_active_channel(0, gain=3.0)
+    assert cap._active_channel == 0
+    assert cap._input_gain == 3.0
+    cap.set_active_channel(1, gain=1.0)
+    assert cap._active_channel == 1
+    assert cap._input_gain == 1.0
+
+    # Quiet post-AEC speech (peak 0.1) boosted toward 0.65 without clipping
+    quiet = np.array([0.0, 0.1, -0.05], dtype=np.float32)
+    norm = SherpaKoreanWakeWord._normalize_for_sense_voice(quiet)
+    assert np.isclose(float(np.max(np.abs(norm))), 0.65, atol=0.01)
+
+    # Pure near-silence (peak 0.001) must NOT be amplified
+    silence = np.array([0.001, -0.001], dtype=np.float32)
+    norm_s = SherpaKoreanWakeWord._normalize_for_sense_voice(silence)
+    assert np.allclose(norm_s, silence)
+
+

@@ -13,6 +13,7 @@ from ai_speaker.ai.gemini_live import GeminiLiveSession, LiveSessionCallbacks
 from ai_speaker.audio.capture import AudioCapture
 from ai_speaker.audio.diagnostics import AudioDiagnosticsTap
 from ai_speaker.audio.media import LocalMediaPlayer
+from ai_speaker.audio.neural_aec import BluetoothNeuralAEC
 from ai_speaker.audio.playback import FlushableAudioPlayer
 from ai_speaker.config import AppConfig
 from ai_speaker.core.state import SpeakerState
@@ -66,6 +67,13 @@ class AiSpeakerOrchestrator:
             enabled=config.hardware.xvf3800_enabled,
         )
         self.wakeword: WakeWordEngine | None = wakeword
+        self.neural_aec = BluetoothNeuralAEC(
+            model_dir=config.resolve_path(config.audio.neural_aec_model_dir),
+            sample_rate=config.audio.input_sample_rate,
+            initial_delay_ms=config.audio.neural_aec_initial_delay_ms,
+            enabled=config.audio.neural_aec_enabled,
+        )
+        self._neural_aec_was_active = False
         self._session_factory = session_factory or GeminiLiveSession
 
         self.registry = ToolRegistry()
@@ -77,6 +85,9 @@ class AiSpeakerOrchestrator:
         self._session: Any | None = None
         self._stop_event = asyncio.Event()
         self._end_session_requested = False
+        self._end_session_requested_at = 0.0
+        self._end_response_received = False
+        self._end_turn_completed = False
         self._session_started_at = 0.0
         self._last_activity_at = 0.0
         self._playback_ended_at = 0.0
@@ -93,9 +104,35 @@ class AiSpeakerOrchestrator:
     def request_stop(self) -> None:
         self._stop_event.set()
 
+    def _is_music_playing(self) -> bool:
+        local_playing = bool(self.media.status().get("playing"))
+        spotify_playing = bool(
+            self.spotify is not None and self.spotify.soloist.state.is_playing
+        )
+        return local_playing or spotify_playing
+
+    def _sync_capture_profile(self) -> None:
+        """Switch mic channel dynamically: FL linear raw mic (3,0) during music, FR ASR beam when quiet/talking."""
+        music_in_idle = self.state == SpeakerState.IDLE and self._is_music_playing()
+        if hasattr(self.capture, "set_active_channel"):
+            if music_in_idle:
+                # FL (ch0) = XVF3800 linear raw mic (3,0): 360-deg pickup, +4.7dB better WebRTC AEC3
+                self.capture.set_active_channel(0, gain=3.0)
+            else:
+                # FR (ch1) = XVF3800 4-mic ASR beamformer for quiet room & active Gemini Live speech
+                self.capture.set_active_channel(self.config.audio.input_channel, gain=1.0)
+        if self.wakeword is not None and hasattr(self.wakeword, "set_music_playing"):
+            self.wakeword.set_music_playing(music_in_idle)
+        if not music_in_idle and self._neural_aec_was_active:
+            self.neural_aec.reset_stream_state()
+        self._neural_aec_was_active = music_in_idle
+
     def _request_end_conversation(self) -> None:
         logger.info("Tool requested end_conversation; will return to IDLE after turn.")
         self._end_session_requested = True
+        self._end_session_requested_at = time.monotonic()
+        self._end_response_received = False
+        self._end_turn_completed = False
 
     async def _enqueue_announcement(self, message: str) -> None:
         logger.info("Queued announcement: %s", message)
@@ -128,6 +165,8 @@ class AiSpeakerOrchestrator:
             self.registry,
             self.config.spotify,
             on_start_playback=self.media.stop,
+            on_stop_playback=self.media.stop,
+            on_end_conversation=self._request_end_conversation,
         )
         if self.spotify is not None:
             await self.spotify.start()
@@ -156,9 +195,10 @@ class AiSpeakerOrchestrator:
             )
             self.wakeword.initialize()
 
-        # 4. Start persistent audio output & input streams
+        # 4. Start persistent audio output, input, and optional neural BT AEC streams
         self.player.start()
         self.capture.start(loop)
+        self.neural_aec.start()
         logger.info(
             "AI Speaker started (wakeword=%s). Listening...",
             "enabled" if self.wakeword_enabled else "disabled (direct MVP mode)",
@@ -189,8 +229,14 @@ class AiSpeakerOrchestrator:
                     continue
 
                 if self.state == SpeakerState.IDLE:
+                    self._sync_capture_profile()
                     if self.wakeword is not None:
-                        match = self.wakeword.process_pcm16(frame)
+                        ww_frame = (
+                            self.neural_aec.process_pcm16(frame)
+                            if (self._neural_aec_was_active and self.neural_aec.is_ready)
+                            else frame
+                        )
+                        match = self.wakeword.process_pcm16(ww_frame)
                         if match is not None:
                             logger.info("[wake word 감지] 세션 시작: %s", match.keyword)
                             await self._open_live_session(send_preroll=True)
@@ -215,15 +261,26 @@ class AiSpeakerOrchestrator:
             return
 
         # Audio Focus: pause local music (e.g. dream.mp3) and Spotify while talking
+        local_was_playing = bool(self.media.status().get("playing"))
         self.media.pause_for_voice()
+        spotify_was_paused = False
         if self.spotify is not None:
-            await self.spotify.soloist.pause_for_voice()
+            spotify_was_paused = await self.spotify.soloist.pause_for_voice()
+        paused_music = local_was_playing or spotify_was_paused
+        if paused_music:
+            # Drop pre-pause audio containing music/wakeword bleed so Gemini hears clean Korean speech
+            self.capture.preroll.clear()
+            send_preroll = False
         # Wake speaker AUX noise-gate immediately so it is 100% awake before AI speaks
         if hasattr(self.player, "start_session_keepalive"):
             self.player.start_session_keepalive()
         self.player.play_chime("wake")
         self._set_state(SpeakerState.LISTENING)
+        self._sync_capture_profile()
         self._end_session_requested = False
+        self._end_session_requested_at = 0.0
+        self._end_response_received = False
+        self._end_turn_completed = False
         self._had_model_response = False
 
         doa = self.hw.get_doa()
@@ -281,7 +338,9 @@ class AiSpeakerOrchestrator:
             await self.spotify.soloist.resume_after_voice()
 
     def _should_send_mic_audio(self) -> bool:
-        """Gate mic upload during AI playback when barge_in_enabled=False to prevent self-echo cutoffs."""
+        """Gate mic upload during AI playback or post-tool session wrap-up to prevent echo/re-triggers."""
+        if self._end_session_requested:
+            return False
         if self.config.audio.barge_in_enabled:
             return True
         if self.state == SpeakerState.SPEAKING or self.player.is_playing:
@@ -293,6 +352,10 @@ class AiSpeakerOrchestrator:
         return True
 
     def _on_model_audio(self, pcm24k_bytes: bytes) -> None:
+        if self._end_session_requested and self._end_turn_completed:
+            return
+        if self._end_session_requested:
+            self._end_response_received = True
         self._had_model_response = True
         self._last_activity_at = time.monotonic()
         if self.state != SpeakerState.SPEAKING:
@@ -314,6 +377,8 @@ class AiSpeakerOrchestrator:
         self._last_activity_at = time.monotonic()
         if hasattr(self.player, "finish_turn"):
             self.player.finish_turn()
+        if self._end_session_requested and self._end_response_received:
+            self._end_turn_completed = True
         if self.state == SpeakerState.SPEAKING or self.state == SpeakerState.THINKING:
             self._set_state(SpeakerState.LISTENING)
 
@@ -322,11 +387,15 @@ class AiSpeakerOrchestrator:
             return
         now = time.monotonic()
 
-        # 1. Explicit end_conversation tool called — wait until playback queue drains
+        # 1. Explicit end_conversation (or music play/stop auto-end) — wait until post-tool response finishes
         if self._end_session_requested and not self.player.is_playing:
-            logger.info("Ending session after end_conversation playback completed.")
-            await self._close_live_session(play_end_chime=True)
-            return
+            grace_elapsed = (now - self._end_session_requested_at) >= 2.5
+            if self._end_turn_completed or (
+                self.state == SpeakerState.LISTENING and grace_elapsed
+            ):
+                logger.info("Ending session after end_conversation playback completed.")
+                await self._close_live_session(play_end_chime=True)
+                return
 
         # 2. Maximum session duration guard (cost safety)
         if (now - self._session_started_at) >= self.config.gemini.max_session_sec:
@@ -422,6 +491,7 @@ class AiSpeakerOrchestrator:
             await self.spotify.close()
         await self.mcp_manager.close()
         self.media.stop()
+        self.neural_aec.stop()
         self.capture.stop()
         self.player.stop()
         if self.wakeword is not None:
